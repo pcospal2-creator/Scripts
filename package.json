@@ -1,0 +1,15 @@
+{
+  "name": "scripthub-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Script Hub Discord bot \u2014 Cloudflare Worker edition (HTTP interactions)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  },
+  "type": "module"
+}

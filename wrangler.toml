@@ -1,0 +1,28 @@
+# Cloudflare Worker config for the Script Hub bot (HTTP interactions).
+# Secrets (DISCORD_TOKEN, GITHUB_TOKEN, DISCORD_PUBLIC_KEY, ADMIN_KEY) are NOT
+# here on purpose — add them in the dashboard: Worker → Settings → Variables and Secrets.
+# See SETUP-CLOUDFLARE.md
+
+name = "scripthub-bot"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Non-secret configuration. Safe to edit in the dashboard too.
+[vars]
+DISCORD_APPLICATION_ID = "1587226424891412672"
+DISCORD_GUILD_ID = "1585792956747747402"
+ALLOWED_ROLE_NAMES = ""
+ALLOWED_ROLE_IDS = "1586176820817035324"
+ALLOW_ADMIN_OVERRIDE = "true"
+LOG_CHANNEL_ID = ""
+GITHUB_REPO_OWNER = "pcospal2-creator"
+GITHUB_REPO_NAME = "Scripts"
+GITHUB_BRANCH = "main"
+COMMIT_AUTHOR_NAME = "Script Hub Bot"
+COMMIT_AUTHOR_EMAIL = "scripthub-bot@users.noreply.github.com"
+# Each game = its own file committed at the repo ROOT with no extension,
+# matching the existing layout (Fisch, FlingThingsAndPeople, ...).
+SCRIPTS_DIR = ""
+FILE_EXTENSION = "none"
+FILENAME_STYLE = "readable"
+MAX_FILE_BYTES = "1000000"
