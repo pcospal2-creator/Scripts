@@ -3,7 +3,7 @@
 # here on purpose — add them in the dashboard: Worker → Settings → Variables and Secrets.
 # See SETUP-CLOUDFLARE.md
 
-name = "scripthub-bot"
+name = "scripts"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
