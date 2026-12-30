@@ -1,1 +1,0 @@
-loadstring(game:HttpGet("https://luarun.com/s/01a2bc8e-a50c-73f5-8226-cdbf45f2866b"))()
