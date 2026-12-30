@@ -280,7 +280,15 @@ function modalResponse(folder) {
       custom_id: `addscript_modal:${dest}`,
       title: "Add script to the hub",
       components: [
-        inputRow("game", "Game name (becomes the file name)", 1, 80, true, "Blox Fruits"),
+        inputRow("game", "Game name (becomes the file name)", 1, 80, true, "Adopt Me"),
+        inputRow(
+          "gameid",
+          "Game ID (Roblox place id)",
+          1,
+          32,
+          true,
+          "67688363738",
+        ),
         inputRow(
           "code",
           `Script code (max ${MODAL_CODE_LIMIT} characters)`,
@@ -315,7 +323,7 @@ async function submitModal(i, env, ctx, dest = "root") {
   ctx.waitUntil(
     (async () => {
       try {
-        await runUpload(env, i, { game: values.game, text: values.code, note: values.note, dest });
+        await runUpload(env, i, { game: values.game, text: values.code, note: values.note, gameId: values.gameid, dest });
       } catch (err) {
         console.error("modal upload failed", err);
         await patchOriginal(env, i.token, { content: `❌ Upload failed. ${err.message}` });
@@ -419,10 +427,30 @@ async function listWork(i, env) {
 
 /* ------------------------------------------------------------- upload engine */
 
-async function runUpload(env, i, { game, text, note, attachmentExt = null, dest }) {
+async function runUpload(env, i, { game, text, note, gameId, attachmentExt = null, dest }) {
   const settings = readSettings(env);
-  if (dest === "tools") settings.scriptsDir = "[TOOLS]";
-  else if (dest) settings.scriptsDir = "";
+
+  // Per-game folder: "<Game Name>-<GameID>" (digits only).
+  // Applied only to the interactive /addscript flow (dest set); attachments keep the old layout.
+  let perGameDir = null;
+  if (dest) {
+    const cleanId = String(gameId || "").replace(/\D/g, "").slice(0, 24);
+    if (!cleanId) {
+      await patchOriginal(env, i.token, { content: "⚠️ Game ID must be the digits from the game's URL, e.g. 67688363738." });
+      return;
+    }
+    let base;
+    try {
+      base = sanitiseGameName(game, settings.filenameStyle);
+    } catch (err) {
+      await patchOriginal(env, i.token, { content: `⚠️ ${err.message}` });
+      return;
+    }
+    perGameDir = `${base}-${cleanId}`.slice(0, 100);
+    settings.scriptsDir = dest === "tools" ? `[TOOLS]/${perGameDir}` : perGameDir;
+  } else {
+    perGameDir = null;
+  }
   const cleaned = stripCodeFences(String(text || ""));
   const finalNote = String(note || "").trim() || null;
 
