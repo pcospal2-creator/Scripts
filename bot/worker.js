@@ -112,14 +112,21 @@ async function handleInteraction(i, env, ctx) {
     }
   }
 
-  if (i.type === IT.MODAL_SUBMIT && i.data?.custom_id === "addscript_modal") {
-    return submitModal(i, env, ctx);
+  const modalMatch = String(i.data?.custom_id || "").match(/^addscript_modal(?::(root|tools))?$/);
+  if (i.type === IT.MODAL_SUBMIT && modalMatch) {
+    return submitModal(i, env, ctx, modalMatch[1] || "root");
   }
 
   if (i.type === IT.COMPONENT && i.data?.custom_id === "addscript_again") {
     const denied = await accessError(i, env);
     if (denied) return ephemeral(denied);
-    return modalResponse(env);
+    return folderPickerResponse();
+  }
+
+  if (i.type === IT.COMPONENT && String(i.data?.custom_id || "") === "pick_folder") {
+    const denied = await accessError(i, env);
+    if (denied) return ephemeral(denied);
+    return modalResponse(i.data.values?.[0] || "root");
   }
 
   return ephemeral("Unknown interaction. Re-register the commands: `/admin/register?key=…`");
@@ -223,14 +230,54 @@ async function cmdAddScript(i, env, ctx) {
     return jsonResponse({ type: RT.DEFERRED_MESSAGE, data: { flags: EPHEMERAL } });
   }
 
-  return modalResponse(env);
+  return folderPickerResponse();
 }
 
-function modalResponse(env) {
+function folderPickerResponse() {
+  return jsonResponse({
+    type: RT.MESSAGE,
+    data: {
+      flags: EPHEMERAL,
+      content: "📁 Where should the script go?",
+      components: [
+        {
+          type: 1,
+          components: [
+            {
+              type: 3, // STRING_SELECT
+              custom_id: "pick_folder",
+              placeholder: "Choose a folder…",
+              min_values: 1,
+              max_values: 1,
+              options: [
+                {
+                  label: "Scripts (repo root — visible in the hub)",
+                  value: "root",
+                  emoji: { name: "🎮" },
+                  description: "Commits the file at the repo root (like Fisch).",
+                },
+                {
+                  label: "[TOOLS] folder",
+                  value: "tools",
+                  emoji: { name: "🛠️" },
+                  description: "Commits the file under [TOOLS]/ — hidden from the hub.",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+}
+
+function modalResponse(folder) {
+  // folder: 'root' | 'tools' (state rides the modal's custom_id so we stay stateless)
+  const dest = folder === "tools" ? "tools" : "root";
   return jsonResponse({
     type: RT.MODAL,
     data: {
-      custom_id: "addscript_modal",
+      custom_id: `addscript_modal:${dest}`,
       title: "Add script to the hub",
       components: [
         inputRow("game", "Game name (becomes the file name)", 1, 80, true, "Blox Fruits"),
@@ -257,7 +304,7 @@ function inputRow(customId, label, style, maxLength, required, placeholder) {
   };
 }
 
-async function submitModal(i, env, ctx) {
+async function submitModal(i, env, ctx, dest = "root") {
   const values = {};
   for (const row of i.data.components || []) {
     for (const component of row.components || []) {
@@ -268,7 +315,7 @@ async function submitModal(i, env, ctx) {
   ctx.waitUntil(
     (async () => {
       try {
-        await runUpload(env, i, { game: values.game, text: values.code, note: values.note });
+        await runUpload(env, i, { game: values.game, text: values.code, note: values.note, dest });
       } catch (err) {
         console.error("modal upload failed", err);
         await patchOriginal(env, i.token, { content: `❌ Upload failed. ${err.message}` });
@@ -372,8 +419,10 @@ async function listWork(i, env) {
 
 /* ------------------------------------------------------------- upload engine */
 
-async function runUpload(env, i, { game, text, note, attachmentExt = null }) {
+async function runUpload(env, i, { game, text, note, attachmentExt = null, dest }) {
   const settings = readSettings(env);
+  if (dest === "tools") settings.scriptsDir = "[TOOLS]";
+  else if (dest) settings.scriptsDir = "";
   const cleaned = stripCodeFences(String(text || ""));
   const finalNote = String(note || "").trim() || null;
 
