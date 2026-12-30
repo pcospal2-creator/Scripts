@@ -112,9 +112,9 @@ async function handleInteraction(i, env, ctx) {
     }
   }
 
-  const modalMatch = String(i.data?.custom_id || "").match(/^addscript_modal(?::(root|tools))?$/);
+  const modalMatch = String(i.data?.custom_id || "").match(/^addscript_modal(?::(tools|premium|keyless))?$/);
   if (i.type === IT.MODAL_SUBMIT && modalMatch) {
-    return submitModal(i, env, ctx, modalMatch[1] || "root");
+    return submitModal(i, env, ctx, modalMatch[1] || "tools");
   }
 
   if (i.type === IT.COMPONENT && i.data?.custom_id === "addscript_again") {
@@ -126,7 +126,7 @@ async function handleInteraction(i, env, ctx) {
   if (i.type === IT.COMPONENT && String(i.data?.custom_id || "") === "pick_folder") {
     const denied = await accessError(i, env);
     if (denied) return ephemeral(denied);
-    return modalResponse(i.data.values?.[0] || "root");
+    return modalResponse(i.data.values?.[0] || "tools");
   }
 
   return ephemeral("Unknown interaction. Re-register the commands: `/admin/register?key=…`");
@@ -198,38 +198,6 @@ async function cmdAddScript(i, env, ctx) {
   const denied = await accessError(i, env);
   if (denied) return ephemeral(denied);
 
-  const fileOption = (i.data.options || []).find((o) => o.name === "file");
-  if (fileOption) {
-    const attachment = i.data.resolved?.attachments?.[fileOption.value];
-    if (!attachment) return ephemeral("⚠️ Couldn't read that attachment — try again.");
-    if (attachment.size > Number(env.MAX_FILE_BYTES || 1_000_000)) {
-      return ephemeral(
-        `⚠️ \`${attachment.filename}\` is ${humanSize(attachment.size)}, over the ${humanSize(
-          Number(env.MAX_FILE_BYTES || 1_000_000),
-        )} limit.`,
-      );
-    }
-    ctx.waitUntil(
-      (async () => {
-        try {
-          const res = await fetch(attachment.url, { signal: AbortSignal.timeout(15000) });
-          if (!res.ok) throw new Error(`attachment download failed: ${res.status}`);
-          const text = await res.text();
-          const dot = attachment.filename.lastIndexOf(".");
-          const stem = dot > 0 ? attachment.filename.slice(0, dot) : attachment.filename;
-          const ext = dot > 0 ? attachment.filename.slice(dot).toLowerCase() : null;
-          await runUpload(env, i, { game: stem, text, note: null, attachmentExt: ext });
-        } catch (err) {
-          console.error("attachment upload failed", err);
-          await patchOriginal(env, i.token, {
-            content: `❌ Upload failed. ${err.message}`,
-          });
-        }
-      })(),
-    );
-    return jsonResponse({ type: RT.DEFERRED_MESSAGE, data: { flags: EPHEMERAL } });
-  }
-
   return folderPickerResponse();
 }
 
@@ -251,16 +219,22 @@ function folderPickerResponse() {
               max_values: 1,
               options: [
                 {
-                  label: "Scripts (repo root — visible in the hub)",
-                  value: "root",
-                  emoji: { name: "🎮" },
-                  description: "Commits the file at the repo root (like Fisch).",
-                },
-                {
                   label: "[TOOLS] folder",
                   value: "tools",
                   emoji: { name: "🛠️" },
-                  description: "Commits the file under [TOOLS]/ — hidden from the hub.",
+                  description: "Commits the file under [TOOLS]/<Game>-<ID>/.",
+                },
+                {
+                  label: "[PREMIUM] folder",
+                  value: "premium",
+                  emoji: { name: "💎" },
+                  description: "Commits the file under [PREMIUM]/<Game>-<ID>/.",
+                },
+                {
+                  label: "[KEYLESS] folder",
+                  value: "keyless",
+                  emoji: { name: "🗝️" },
+                  description: "Commits the file under [KEYLESS]/<Game>-<ID>/.",
                 },
               ],
             },
@@ -272,8 +246,8 @@ function folderPickerResponse() {
 }
 
 function modalResponse(folder) {
-  // folder: 'root' | 'tools' (state rides the modal's custom_id so we stay stateless)
-  const dest = folder === "tools" ? "tools" : "root";
+  // folder: 'tools' | 'premium' | 'keyless' (state rides the modal's custom_id so we stay stateless)
+  const dest = ["tools", "premium", "keyless"].includes(folder) ? folder : "tools";
   return jsonResponse({
     type: RT.MODAL,
     data: {
@@ -312,7 +286,7 @@ function inputRow(customId, label, style, maxLength, required, placeholder) {
   };
 }
 
-async function submitModal(i, env, ctx, dest = "root") {
+async function submitModal(i, env, ctx, dest = "tools") {
   const values = {};
   for (const row of i.data.components || []) {
     for (const component of row.components || []) {
@@ -363,7 +337,7 @@ async function statusWork(i, env) {
   lines.push(
     `🎭 Allowed roles: ${[...names.map((n) => `\`${n}\``), ...ids.map((x) => `<@&${x}>`)].join(", ") || "none"}`,
   );
-  lines.push(`📁 Folder: \`${env.SCRIPTS_DIR || "(repo root)"}\``);
+  lines.push(`📁 Folders: \`[TOOLS]\` · \`[PREMIUM]\` · \`[KEYLESS]\` (picked at /addscript)`);
   lines.push(`📄 Extension: \`${env.FILE_EXTENSION || "(from uploaded file)"}\` (${env.FILENAME_STYLE || "readable"} names)`);
   lines.push(`🛡️ Admin override: ${String(env.ALLOW_ADMIN_OVERRIDE ?? "true")}`);
   lines.push(`📝 Log channel: ${env.LOG_CHANNEL_ID ? `<#${env.LOG_CHANNEL_ID}>` : "off"}`);
@@ -447,7 +421,8 @@ async function runUpload(env, i, { game, text, note, gameId, attachmentExt = nul
       return;
     }
     perGameDir = `${base}-${cleanId}`.slice(0, 100);
-    settings.scriptsDir = dest === "tools" ? `[TOOLS]/${perGameDir}` : perGameDir;
+    const prefix = { tools: "[TOOLS]", premium: "[PREMIUM]", keyless: "[KEYLESS]" }[dest] || null;
+    settings.scriptsDir = prefix ? `${prefix}/${perGameDir}` : perGameDir;
   } else {
     perGameDir = null;
   }
@@ -758,7 +733,7 @@ async function adminRoute(request, env, url) {
       missing_required: missing,
       allowed_roles: roles,
       github: repo.ok ? `ok (${repo.data.full_name})` : `error (${repo.error})`,
-      scripts_dir: env.SCRIPTS_DIR || "(repo root)",
+      folders: "[TOOLS] / [PREMIUM] / [KEYLESS] (picked per upload)",
       file_extension: env.FILE_EXTENSION || "(from uploaded file)",
     });
   }
